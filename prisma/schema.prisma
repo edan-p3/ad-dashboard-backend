@@ -1,0 +1,366 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  ADMIN
+  MANAGER
+  ANALYST
+  VIEWER
+}
+
+enum SubscriptionPlan {
+  FREE
+  PRO
+  ENTERPRISE
+}
+
+enum PlatformType {
+  GOOGLE_ADS
+  FACEBOOK_ADS
+  INSTAGRAM_ADS
+  LINKEDIN_ADS
+  TIKTOK_ADS
+}
+
+enum SyncStatus {
+  HEALTHY
+  ERROR
+  SYNCING
+  PAUSED
+}
+
+enum CampaignStatus {
+  ACTIVE
+  PAUSED
+  COMPLETED
+  DRAFT
+  ARCHIVED
+}
+
+enum CampaignObjective {
+  AWARENESS
+  TRAFFIC
+  ENGAGEMENT
+  CONVERSIONS
+  SALES
+}
+
+enum AllocationType {
+  FIXED
+  FLEXIBLE
+  PERFORMANCE_BASED
+}
+
+enum AlertType {
+  OVERSPEND
+  UNDERSPEND
+  PACE_AHEAD
+  PACE_BEHIND
+}
+
+enum Severity {
+  INFO
+  WARNING
+  CRITICAL
+}
+
+enum ReportType {
+  CAMPAIGN_PERFORMANCE
+  BUDGET_ANALYSIS
+  PLATFORM_COMPARISON
+  CUSTOM
+}
+
+enum ExportFormat {
+  PDF
+  CSV
+  EXCEL
+}
+
+enum ExportStatus {
+  PENDING
+  COMPLETED
+  FAILED
+}
+
+enum NotificationType {
+  BUDGET_ALERT
+  CAMPAIGN_STATUS
+  REPORT_READY
+  SYSTEM
+}
+
+model Organization {
+  id                   String              @id @default(uuid())
+  name                 String
+  subscriptionPlan     SubscriptionPlan    @default(FREE)
+  billingEmail         String?
+  settings             Json?
+  createdAt            DateTime            @default(now())
+  updatedAt            DateTime            @updatedAt
+  
+  users                User[]
+  platformConnections  PlatformConnection[]
+  campaigns            Campaign[]
+  budgetAllocations    BudgetAllocation[]
+  budgetAlerts         BudgetAlert[]
+  savedReports         SavedReport[]
+
+  @@map("organizations")
+}
+
+model User {
+  id                   String              @id @default(uuid())
+  email                String              @unique
+  passwordHash         String
+  firstName            String
+  lastName             String
+  role                 UserRole            @default(VIEWER)
+  organizationId       String
+  isActive             Boolean             @default(true)
+  emailVerified        Boolean             @default(false)
+  avatarUrl            String?
+  lastLoginAt          DateTime?
+  createdAt            DateTime            @default(now())
+  updatedAt            DateTime            @updatedAt
+  
+  organization         Organization        @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  sessions             UserSession[]
+  campaigns            Campaign[]
+  savedReports         SavedReport[]
+  reportExports        ReportExport[]
+  notifications        Notification[]
+  notificationPrefs    NotificationPreference?
+  budgetAllocations    BudgetAllocation[]
+
+  @@index([email])
+  @@index([organizationId])
+  @@map("users")
+}
+
+model UserSession {
+  id                   String              @id @default(uuid())
+  userId               String
+  tokenHash            String
+  expiresAt            DateTime
+  ipAddress            String?
+  userAgent            String?
+  createdAt            DateTime            @default(now())
+  
+  user                 User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([tokenHash])
+  @@map("user_sessions")
+}
+
+model PlatformConnection {
+  id                   String              @id @default(uuid())
+  organizationId       String
+  platformType         PlatformType
+  accountId            String
+  accountName          String
+  accessToken          String              // Should be encrypted
+  refreshToken         String?             // Should be encrypted
+  tokenExpiresAt       DateTime?
+  isActive             Boolean             @default(true)
+  lastSyncAt           DateTime?
+  syncStatus           SyncStatus          @default(HEALTHY)
+  syncErrorMessage     String?
+  settings             Json?
+  createdAt            DateTime            @default(now())
+  updatedAt            DateTime            @updatedAt
+  
+  organization         Organization        @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  campaigns            Campaign[]
+
+  @@index([organizationId])
+  @@index([platformType])
+  @@map("platform_connections")
+}
+
+model Campaign {
+  id                   String              @id @default(uuid())
+  organizationId       String
+  platformConnectionId String
+  externalCampaignId   String
+  name                 String
+  status               CampaignStatus      @default(DRAFT)
+  objective            CampaignObjective
+  budgetTotal          Float?
+  budgetDaily          Float?
+  budgetSpent          Float               @default(0)
+  currency             String              @default("USD")
+  startDate            DateTime?
+  endDate              DateTime?
+  targeting            Json?
+  creativeAssets       Json?
+  createdBy            String
+  lastSyncedAt         DateTime?
+  createdAt            DateTime            @default(now())
+  updatedAt            DateTime            @updatedAt
+  
+  organization         Organization        @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  platformConnection   PlatformConnection  @relation(fields: [platformConnectionId], references: [id], onDelete: Cascade)
+  creator              User                @relation(fields: [createdBy], references: [id])
+  metrics              CampaignMetric[]
+  budgetAllocations    BudgetAllocation[]
+  budgetAlerts         BudgetAlert[]
+
+  @@index([organizationId])
+  @@index([platformConnectionId])
+  @@index([status])
+  @@index([externalCampaignId])
+  @@map("campaigns")
+}
+
+model CampaignMetric {
+  id                   BigInt              @id @default(autoincrement())
+  campaignId           String
+  timestamp            DateTime
+  impressions          Int                 @default(0)
+  clicks               Int                 @default(0)
+  conversions          Int                 @default(0)
+  spend                Float               @default(0)
+  revenue              Float               @default(0)
+  ctr                  Float               @default(0)
+  cpc                  Float               @default(0)
+  cpa                  Float               @default(0)
+  roas                 Float               @default(0)
+  engagementRate       Float               @default(0)
+  videoViews           Int                 @default(0)
+  linkClicks           Int                 @default(0)
+  metadata             Json?
+  
+  campaign             Campaign            @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+
+  @@index([campaignId])
+  @@index([timestamp])
+  @@index([campaignId, timestamp])
+  @@map("campaign_metrics")
+}
+
+model BudgetAllocation {
+  id                   String              @id @default(uuid())
+  organizationId       String
+  campaignId           String
+  amount               Float
+  periodStart          DateTime
+  periodEnd            DateTime
+  allocationType       AllocationType      @default(FIXED)
+  createdBy            String
+  createdAt            DateTime            @default(now())
+  updatedAt            DateTime            @updatedAt
+  
+  organization         Organization        @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  campaign             Campaign            @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  creator              User                @relation(fields: [createdBy], references: [id])
+
+  @@index([organizationId])
+  @@index([campaignId])
+  @@map("budget_allocations")
+}
+
+model BudgetAlert {
+  id                   String              @id @default(uuid())
+  organizationId       String
+  campaignId           String?
+  alertType            AlertType
+  thresholdValue       Float
+  currentValue         Float
+  severity             Severity
+  isResolved           Boolean             @default(false)
+  triggeredAt          DateTime            @default(now())
+  resolvedAt           DateTime?
+  
+  organization         Organization        @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  campaign             Campaign?           @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId])
+  @@index([campaignId])
+  @@index([isResolved])
+  @@map("budget_alerts")
+}
+
+model SavedReport {
+  id                   String              @id @default(uuid())
+  organizationId       String
+  createdBy            String
+  name                 String
+  description          String?
+  reportType           ReportType
+  filters              Json?
+  metrics              Json?
+  schedule             Json?
+  isPublic             Boolean             @default(false)
+  createdAt            DateTime            @default(now())
+  updatedAt            DateTime            @updatedAt
+  
+  organization         Organization        @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  creator              User                @relation(fields: [createdBy], references: [id])
+  exports              ReportExport[]
+
+  @@index([organizationId])
+  @@index([createdBy])
+  @@map("saved_reports")
+}
+
+model ReportExport {
+  id                   String              @id @default(uuid())
+  reportId             String
+  exportedBy           String
+  format               ExportFormat
+  fileUrl              String?
+  status               ExportStatus        @default(PENDING)
+  expiresAt            DateTime?
+  createdAt            DateTime            @default(now())
+  
+  report               SavedReport         @relation(fields: [reportId], references: [id], onDelete: Cascade)
+  exporter             User                @relation(fields: [exportedBy], references: [id])
+
+  @@index([reportId])
+  @@map("report_exports")
+}
+
+model Notification {
+  id                   String              @id @default(uuid())
+  userId               String
+  type                 NotificationType
+  title                String
+  message              String
+  link                 String?
+  isRead               Boolean             @default(false)
+  readAt               DateTime?
+  createdAt            DateTime            @default(now())
+  
+  user                 User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([isRead])
+  @@map("notifications")
+}
+
+model NotificationPreference {
+  userId                      String              @id
+  emailEnabled                Boolean             @default(true)
+  pushEnabled                 Boolean             @default(true)
+  budgetAlertsEnabled         Boolean             @default(true)
+  campaignUpdatesEnabled      Boolean             @default(true)
+  reportNotificationsEnabled  Boolean             @default(true)
+  weeklySummaryEnabled        Boolean             @default(true)
+  settings                    Json?
+  
+  user                        User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("notification_preferences")
+}
+
